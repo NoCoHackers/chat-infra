@@ -1,0 +1,81 @@
+---
+- name: Manage GUPPI calendar announcer
+  hosts: matrix_servers
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install Python venv support
+      ansible.builtin.apt:
+        name: python3-venv
+        state: present
+    - name: Create application directory
+      ansible.builtin.file:
+        path: /opt/guppi
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+    - name: Create protected configuration directory
+      ansible.builtin.file:
+        path: /etc/guppi
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+    - name: Install application files
+      ansible.builtin.copy:
+        src: 'guppi/{{ item }}'
+        dest: '/opt/guppi/{{ item }}'
+        owner: root
+        group: root
+        mode: '0644'
+      loop: [guppi.py, requirements.txt]
+    - name: Install isolated Python dependencies
+      ansible.builtin.pip:
+        requirements: /opt/guppi/requirements.txt
+        virtualenv: /opt/guppi/venv
+        virtualenv_command: python3 -m venv
+    - name: Install reproducible nonsecret configuration
+      ansible.builtin.copy:
+        src: guppi/config
+        dest: /etc/guppi/config
+        owner: root
+        group: root
+        mode: '0600'
+    - name: Inspect externally provisioned token without reading it
+      ansible.builtin.stat:
+        path: /etc/guppi/matrix-token
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: guppi_token
+    - name: Require protected token before enabling GUPPI
+      ansible.builtin.assert:
+        that:
+          - guppi_token.stat.isreg | default(false)
+          - guppi_token.stat.uid | default(-1) == 0
+          - guppi_token.stat.mode | default('') == '0600'
+          - guppi_token.stat.size | default(0) > 0
+        fail_msg: Restore /etc/guppi/matrix-token as a root-owned nonempty 0600 file.
+      when: noco_enable_guppi_timer | default(false) | bool
+    - name: Install systemd units
+      ansible.builtin.copy:
+        src: 'guppi/{{ item }}'
+        dest: '/etc/systemd/system/{{ item }}'
+        owner: root
+        group: root
+        mode: '0644'
+      loop: [guppi.service, guppi.timer]
+    - name: Validate systemd units
+      ansible.builtin.command: systemd-analyze verify /etc/systemd/system/guppi.service /etc/systemd/system/guppi.timer
+      changed_when: false
+      when: not ansible_check_mode
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+    - name: Enable calendar polling only on explicit opt in
+      ansible.builtin.systemd_service:
+        name: guppi.timer
+        enabled: true
+        state: started
+      when: noco_enable_guppi_timer | default(false) | bool

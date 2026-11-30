@@ -1,0 +1,18 @@
+[Unit]
+Description=GUPPI calendar announcements
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=guppi
+EnvironmentFile=/etc/guppi/config
+LoadCredential=matrix-token:/etc/guppi/matrix-token
+Environment=GUPPI_STATE_FILE=/var/lib/guppi/events.json
+ExecStart=/bin/sh -c 'GUPPI_TOKEN_FILE="$CREDENTIALS_DIRECTORY/matrix-token" exec /opt/guppi/venv/bin/python /opt/guppi/guppi.py'
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
