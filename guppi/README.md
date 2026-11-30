@@ -1,57 +1,57 @@
 # GUPPI
 
-Polls the public calendar every 15 minutes and posts new/changed upcoming events
-to the configured unencrypted Matrix room. First run silently seeds state.
-No deployment occurs merely by adding these files.
+Checks the calendar every ~15 minutes. Sends one reminder when an event starts
+within the next 48 hours. New groups and bulk edits to more distant events stay
+quiet. For events already announced, sends follow-ups only for start-time,
+location, or status changes (including cancellation). If rescheduled beyond
+48 hours, announces that move once, then suppresses all further updates until
+sending a fresh reminder at the new 48-hour window. Follow-ups resume after that
+reminder. Title, description, and link edits alone do not trigger messages.
+Explicit cancellations only: disappearance from the feed is not cancellation.
+Cancelled events that were never announced stay quiet.
+
+Existing legacy state migrates silently for events currently inside the window;
+those are treated as already announced to avoid duplicate posts. More distant
+events become eligible when they enter the window. A fresh install or missing
+state sends reminders for all noncancelled events currently within 48 hours.
+Announcement history is retained for a year, including temporarily missing events.
+Date-only and floating times are interpreted in America/Denver. No encrypted-room
+support or recurring-master expansion; feed must supply individual instances.
 
 ## Provisioning
 
-Nonsecret settings are versioned in guppi/config. Update that file rather than
-editing the host directly. host-guppi.yml installs it, the isolated Python
-environment, and systemd units. Token is provisioned separately as a nonempty,
-root-owned 0600 /etc/guppi/matrix-token; never put it in Git or command arguments.
+Nonsecret settings are versioned in guppi/config. host-guppi.yml installs the
+configuration, dependencies and systemd units. Separately provision a nonempty,
+root-owned 0600 /etc/guppi/matrix-token. Never put tokens in Git or command arguments.
+Invite GUPPI and ensure it has joined the unencrypted destination room.
 
-Using the existing Ansible inventory/access setup:
+Stage without enabling a new timer (does not stop an existing timer):
 
-```sh
+```
 ansible-playbook -i inventory/hosts host-guppi.yml
 ```
 
-This stages installation without enabling the timer (does not stop an already
-enabled timer). After operator approval, invite GUPPI, verify the room and token,
-and run systemctl start guppi.service on the host for a silent baseline.
-Inspect journalctl -u guppi.service, then enable polling with:
+Enable after approval:
 
-```sh
+```
 ansible-playbook -i inventory/hosts host-guppi.yml -e noco_enable_guppi_timer=true
 ```
 
-## Rebuild and restore
+Manual check: systemctl start guppi.service. This may send reminders.
+Inspect journalctl -u guppi.service. Do not run concurrent standalone instances.
 
-The nightly encrypted Restic backup includes /etc/guppi and
-/var/lib/private/guppi when present. DynamicUser's /var/lib/guppi is a systemd
-symlink into that private state directory.
+## Backup and rebuild
 
-Restore the token and state from a known-good backup **before starting GUPPI**.
-Stage provisioning, restore events.json into the systemd-managed state directory
-(preserving ownership/permissions from backup), then enable the timer.
-If no token backup exists, issue a new token locally. If state is unavailable,
-the first run establishes a new silent baseline, so intervening changes are not
-announced. Verify a successful nightly backup after initial provisioning.
+The backup script installed by host-backup.yml includes /etc/guppi and
+/var/lib/private/guppi when present. /var/lib/guppi is the DynamicUser-managed
+symlink to private state. Stage provisioning and restore token and state from a
+known-good encrypted Restic backup before starting the service. Preserve backup
+ownership and permissions. Missing state may cause repeated reminders.
+If no token backup exists, issue a new token locally.
 
-## Behavior and limitations
+## Tests
 
-Stable transaction IDs deduplicate retries after partial failures. Failed runs
-do not advance state. Explicit CANCELLED events are announced; disappearing
-events are not inferred to be cancelled. Past events are pruned.
-Recurring masters are rejected; supply expanded instances.
-No reminders or encrypted-room support.
-
-Validated against the live calendar and Matrix room: silent baseline, successful
-change announcement, and enabled polling timer. Local unittest coverage includes
-baseline behavior, updates, retry deduplication, and encrypted-room refusal.
-Run tests with the requirements installed:
-`python -m unittest discover -s guppi -v`.
-
-The backup script changes must also be installed using host-backup.yml; deploying
-host-guppi.yml alone does not update the host's backup script.
+With requirements installed: python -m unittest discover -s guppi -v.
+Window boundaries, quiet cosmetic edits, material follow-ups, migration and
+retained-history deduplication have local unit coverage. Reminder-policy changes
+have not yet been deployed or live-tested.
