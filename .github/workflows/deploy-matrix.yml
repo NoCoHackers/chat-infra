@@ -1,14 +1,66 @@
 name: Deploy Matrix
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '15 2 * * *'
+      timezone: America/Denver
 permissions:
   contents: read
 concurrency:
   group: matrix-production
   cancel-in-progress: false
 jobs:
-  deploy:
+  plan:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      deploy: ${{ steps.pins.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: github.event_name == 'schedule'
+      - name: Check whether the production pins changed
+        id: pins
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # A queued or re-run schedule must not roll back a newer main.
+          main_ref=$(git ls-remote --exit-code origin refs/heads/main)
+          if [[ ${main_ref%%$'\t'*} != "$GITHUB_SHA" ]]; then
+            echo '::error::This scheduled run is no longer at the tip of main. Wait for the next schedule or dispatch from main.'
+            exit 1
+          fi
+
+          # A successful no-op also represents the deployed pins: its pins
+          # matched the previous successful run before production was skipped.
+          previous_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-matrix.yml/runs?branch=main&status=success&per_page=2" |
+            jq -er --arg id "$GITHUB_RUN_ID" '[.workflow_runs[] | select((.id | tostring) != $id)][0].head_sha // ""')
+          if [[ ! $previous_sha =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::No successful baseline found. Run Deploy Matrix manually from main first.'
+            exit 1
+          fi
+
+          git fetch --no-tags --depth=1 origin "$previous_sha"
+          changed=$(git diff --name-only "$previous_sha" HEAD -- upstream-revision ooye/versions.json)
+          if [[ -n $changed ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Pins match the last successful run; skipping backup and deployment.'
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 60
