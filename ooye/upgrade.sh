@@ -34,9 +34,10 @@ fi
 as_ooye git clone --quiet --depth 1 --branch "$tag" https://gitdab.com/cadence/out-of-your-element.git "$stage/src"
 test "$(as_ooye git -C "$stage/src" rev-parse HEAD)" = "$revision"
 (cd "$stage/src"; as_ooye env "PATH=$node_bin:/usr/bin:/bin" npm ci --no-audit --no-fund)
-# Make the verified commit available locally before stopping the live service.
-as_ooye git -C "$live" fetch --no-tags "$stage/src" HEAD
-test "$(as_ooye git -C "$live" rev-parse FETCH_HEAD)" = "$revision"
+# Import the verified commit before stopping the service. The staging clone
+# has depth 1, so allow Git to record its shallow boundary in the live repo.
+as_ooye git -C "$live" fetch --no-tags --update-shallow "$stage/src" HEAD
+test "$(as_ooye git -C "$live" rev-parse --verify FETCH_HEAD)" = "$revision"
 previous=$(mktemp -d /var/lib/.noco-ooye-previous.XXXXXX)
 systemctl stop noco-ooye
 # Preserve the prior runtime and deps for operator recovery. Do not roll back a migrated DB automatically.

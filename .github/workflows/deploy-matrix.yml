@@ -2,8 +2,7 @@ name: Deploy Matrix
 on:
   workflow_dispatch:
   schedule:
-    - cron: '15 2 * * *'
-      timezone: America/Denver
+    - cron: '15 9 * * *' # UTC
 permissions:
   contents: read
 concurrency:
