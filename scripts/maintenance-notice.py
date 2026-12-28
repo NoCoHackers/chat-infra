@@ -41,7 +41,7 @@ def main(mode):
         send(sys.argv[2], uuid.uuid4().hex)
     elif mode in ('start', 'manual'):
         message = ('The Matrix server is going down for a reboot NOW.' if mode == 'manual'
-                   else 'Scheduled maintenance is starting. Matrix will be briefly unavailable.')
+                   else 'Scheduled operating system patching is starting. Matrix will be briefly unavailable.')
         send(message + '\n\n' + GLADOS_QUOTE, mode + '-' + BOOT)
         tmp = MARKER.with_suffix('.tmp')
         tmp.write_text(BOOT)
